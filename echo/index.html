@@ -34,7 +34,7 @@ const WAIT = 4;
 // ---------- levels
 // # wall, . floor, S start, E portal, a/b/c pads, A/B/C doors.
 const LEVELS = [
-  { echoes: 0, title: 'Find the portal', tip: 'Swipe or tap next to Bo to walk to the star portal.', rows: [
+  { echoes: 0, title: 'Find the portal', rows: [
     'S..#..',
     '.#.#.#',
     '.#...#',
@@ -42,35 +42,54 @@ const LEVELS = [
     '....#E',
     '###...',
   ], plan: 'ddddrrrdrru' },
-  { echoes: 1, title: 'Hold the door', tip: 'Walk onto the pad, then press Rewind. Your echo will hold it down.', rows: [
+  { echoes: 1, title: 'Your first echo', rows: [
     '#S..a#',
     '#....#',
     '###A##',
     '#....#',
     '#..E.#',
   ], plan: 'rrr*rrdddd' },
-  { echoes: 1, title: 'A quick echo', tip: 'The echo steps when you step. Walk while it walks.', rows: [
+  { echoes: 1, title: 'Walk together', rows: [
     'a..#..',
     '.#.#..',
     'S..A.E',
   ], plan: 'uu*rrrrr' },
-  { echoes: 1, title: 'Wait in the door', tip: 'Standing in a doorway keeps it open. Wait there for your echo.', rows: [
-    'aS...b',
-    '####A#',
-    '####B.',
-    '#####E',
-  ], plan: 'lwwwrrrrr*rrrdwwwwwdrd' },
-  { echoes: 2, title: 'Two pads, one door', tip: 'A door with two pads needs both pressed at once.', rows: [
+  { echoes: 2, title: 'Two buttons, one door', rows: [
     'a..S.a',
     '###.##',
     '###A##',
     '#....E',
   ], plan: 'lll*rr*wdddrr' },
-  { echoes: 2, title: 'Echo for an echo', tip: 'An echo can open a door for the next echo.', rows: [
+  { echoes: 2, title: 'Echo helps echo', rows: [
     'S.A.b.',
     'a#####',
     '..B..E',
   ], plan: 'd*rrrr*ddrrrrr' },
+  { echoes: 1, title: 'Wait in the door', rows: [
+    'aS...b',
+    '####A#',
+    '####B.',
+    '#####E',
+  ], plan: 'lwwwrrrrr*rrrdwwwwwdrd' },
+];
+const COLOR_NAME = { a: 'pink', b: 'yellow', c: 'green' };
+// What the coach says when nothing just happened. `guide` levels also point
+// at the next best move for free (they teach the game).
+const onPad = () => Object.values(lv.pads).some(ps => ps.includes(pip()));
+const COACH = [
+  () => ({ text: 'Walk Bo to the star portal. Swipe, or tap a square next to Bo.', guide: true }),
+  () => !echoes.length
+    ? (onPad() ? { text: 'The door is open! But if Bo walks away, it shuts again. Tap Rewind to make a helper.', guide: true }
+               : { text: 'The pink door is shut. It opens while someone stands on the pink button. Walk onto it.', guide: true })
+    : { text: 'Echo 1 copies your walk and stays on the button. Now walk to the portal!', guide: true },
+  () => !echoes.length
+    ? { text: 'Make a helper again: walk onto the pink button, then tap Rewind.' }
+    : { text: 'Your echo walks when you walk. Go to the door: the echo gets to the button in time.' },
+  () => echoes.length === 0 ? { text: 'This door needs BOTH pink buttons pressed at the same time. You get two echoes.' }
+    : echoes.length === 1 ? { text: 'One button done. Make echo 2 for the other button.' }
+    : { text: 'Both echoes will press their buttons together. Walk to the portal!' },
+  () => ({ text: 'Echo 1 can open the pink door for echo 2. Echo 2 can then hold the yellow button.' }),
+  () => ({ text: 'Hard one! Bo can stand inside an open door: that keeps it open. Wait there with Wait.' }),
 ];
 
 function parse(i) {
@@ -199,15 +218,29 @@ function bestAction(lv, echoes, left, traj) {
 let state = 'intro', T = 0, levelNo = 0, lv = null;
 let traj = [], echoes = [], history = [], turns = 0, hintUsed = false, hint = null, stars = 0, winAt = -1;
 let anim = null, bump = null, swipe = null, sparkles = [], ripple = -1, fx = [];
-let progress = {};
+let progress = {}, advice = null, adviceTimer = 0, note = null;
 try { progress = JSON.parse(localStorage.getItem('echobot') || '{}'); } catch (e) { /* storage off */ }
 
 function startLevel(i) {
   levelNo = Math.max(0, Math.min(LEVELS.length - 1, i));
   lv = parse(levelNo);
   lv.par = solve(lv, [], [lv.start], lv.echoes);
-  traj = [lv.start]; echoes = []; history = []; turns = 0; hintUsed = false; hint = null; winAt = -1; anim = null; bump = null; sparkles = []; ripple = -1;
+  traj = [lv.start]; echoes = []; history = []; turns = 0; hintUsed = false; hint = null; winAt = -1; anim = null; bump = null; sparkles = []; ripple = -1; note = null;
   state = 'play';
+  queueAdvice();
+}
+// The best next move from here, found a moment after each move so the step
+// animation stays smooth. `cost` is Infinity when the portal cannot be reached.
+function refreshAdvice() { clearTimeout(adviceTimer); advice = winAt >= 0 ? null : bestAction(lv, echoes, leftEchoes(), traj); }
+function queueAdvice() { advice = null; clearTimeout(adviceTimer); adviceTimer = setTimeout(refreshAdvice, 190); }
+const stuck = () => state === 'play' && winAt < 0 && advice && advice.cost === Infinity;
+const coachLine = () => (COACH[levelNo] || (() => ({ text: '' })))();
+// The move the game points at: a hint, or the free guide on teaching levels.
+function pointAct() {
+  if (state !== 'play' || winAt >= 0 || stuck() || busy()) return -1;
+  if (hint && !hint.stuck) return hint.act;
+  if (advice && coachLine().guide) return advice.act;
+  return -1;
 }
 const pip = () => traj[traj.length - 1];
 const now = () => traj.length - 1;
@@ -219,13 +252,23 @@ function act(d) {
   audio();
   const p = pip(), t = now();
   const q = tryStep(lv, echoes, p, t, d);
-  if (q < 0) { const q0 = stepCell(lv, p, d); bump = { d, t: T, closed: q0 >= 0 && !!doorColor(lv, q0) }; sBump(); return; }
+  if (q < 0) {
+    const q0 = stepCell(lv, p, d), col = q0 >= 0 ? doorColor(lv, q0) : null;
+    bump = { d, t: T, closed: !!col }; sBump();
+    if (col) note = { text: `This door is shut. Someone must stand on ${lv.pads[col].length > 1 ? 'both ' + COLOR_NAME[col] + ' buttons' : 'the ' + COLOR_NAME[col] + ' button'} to open it.`, col: '#d0603a' };
+    return;
+  }
   history.push({ kind: 'step' });
   anim = { t: T, dur: .16, from: t };
-  traj.push(q); turns++; hint = null;
+  traj.push(q); turns++; hint = null; note = null;
   if (d === WAIT) sWait(); else sStep();
-  // Pads that get pressed this turn chime.
-  for (const col in lv.pads) if (pressed(lv, col, bodiesAt(t + 1)) && !pressed(lv, col, bodiesAt(t))) sPad();
+  // Doors that open or shut this turn chime and get a coach note.
+  for (const col in lv.pads) {
+    const was = pressed(lv, col, bodiesAt(t)), is = pressed(lv, col, bodiesAt(t + 1)), name = COLOR_NAME[col];
+    if (is && !was) { sPad(); note = { text: `The ${name} button${lv.pads[col].length > 1 ? 's are' : ' is'} pressed: the ${name} door is open!`, col: '#2f9a62' }; }
+    if (was && !is) note = { text: `Nobody is on the ${name} button now, so the ${name} door shut.`, col: '#d0603a' };
+  }
+  queueAdvice();
   if (q === lv.exit) {
     winAt = T + .16;
     stars = turns <= lv.par ? 3 : turns <= lv.par + 3 ? 2 : 1;
@@ -239,6 +282,8 @@ function rewind() {
   history.push({ kind: 'rewind', traj });
   echoes.push(traj.slice());
   traj = [lv.start]; hint = null; ripple = T; sRewind();
+  note = { text: `Echo ${echoes.length} will redo your walk, step for step, as you walk again.`, col: '#2a7ac0' };
+  queueAdvice();
 }
 function undo() {
   if (state !== 'play' || busy() || !history.length) return;
@@ -246,14 +291,16 @@ function undo() {
   const h = history.pop();
   if (h.kind === 'step') { traj.pop(); turns--; }
   else { echoes.pop(); traj = h.traj; }
-  hint = null;
+  hint = null; note = null;
+  queueAdvice();
 }
 function restart() { if (state !== 'play') return; audio(); sClick(); startLevel(levelNo); }
 function showHint() {
   if (state !== 'play' || busy()) return;
   audio(); sClick();
-  hintUsed = true;
-  const b = bestAction(lv, echoes, leftEchoes(), traj);
+  if (!advice) refreshAdvice();
+  if (!stuck()) hintUsed = true;
+  const b = advice;
   hint = b.act < 0 || b.cost === Infinity ? { stuck: true, t: T } : { act: b.act, left: b.cost, t: T };
 }
 function bodiesAt(t) { return [...echoes.map(e => echoAt(e, t)), traj[Math.min(t, traj.length - 1)]]; }
@@ -263,8 +310,8 @@ function update() {
 
 // ---------- layout
 function boardRect() {
-  const cs = Math.min(330 / lv.cols, 380 / lv.rows), w = cs * lv.cols, h = cs * lv.rows;
-  return { x: (W - w) / 2, y: 150 + (380 - h) / 2, cs, w, h };
+  const cs = Math.min(330 / lv.cols, 330 / lv.rows), w = cs * lv.cols, h = cs * lv.rows;
+  return { x: (W - w) / 2, y: 192 + (330 - h) / 2, cs, w, h };
 }
 function cellXY(c) { return [c % lv.cols, Math.floor(c / lv.cols)]; }
 function center(c) { const b = boardRect(), [x, y] = cellXY(c); return [b.x + (x + .5) * b.cs, b.y + (y + .5) * b.cs]; }
@@ -409,15 +456,22 @@ function drawBodies(t) {
   echoes.forEach(e => {
     for (let k = t + 1; k < e.length; k++) { const [x, y] = center(e[k]); ell(x, y + cs * .25, 2.2, 2.2, 'rgba(60,150,230,.35)'); }
   });
-  echoes.forEach((e, i) => { const [x, y] = bodyPos(e, t); drawBot(x, y, s, true, i + 1, faceOf(e, t), t); });
+  if (leftEchoes() > 0) for (let k = 0; k < traj.length - 1; k++) { const [x, y] = center(traj[k]); ell(x, y + cs * .25, 3, 2.2, 'rgba(255,110,170,.55)'); }
+  // Bodies on Bo's square stand a little to the side, so both show.
+  const shared = echoes.some(e => echoAt(e, t) === echoAt(traj, t));
+  echoes.forEach((e, i) => { let [x, y] = bodyPos(e, t); if (echoAt(e, t) === echoAt(traj, t)) x -= cs * (.2 - i * .1); drawBot(x, y, s, true, i + 1, faceOf(e, t), t); });
   let [x, y] = bodyPos(traj, t);
+  if (shared) x += cs * .16;
   if (bump && T - bump.t < .25 && bump.d < 4) { const k = Math.sin((T - bump.t) / .25 * Math.PI) * 5; x += DIRS[bump.d][0] * k; y += DIRS[bump.d][1] * k; }
   drawBot(x, y, s, false, 0, faceOf(traj, t), t);
 }
 function drawHintMark() {
-  if (!hint || hint.stuck || state !== 'play' || busy()) return;
+  const a = pointAct();
+  if (a < 0) return;
   const pulse = .5 + .5 * Math.sin(T * 5);
-  if (hint.act < 4) {
+  if (a === 4) { const [x, y] = center(pip()); ctx.strokeStyle = '#ffb300'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(x, y, boardRect().cs * (.42 + pulse * .05), 0, TAU); ctx.stroke(); }
+  if (a < 4) {
+    const hint = { act: a };
     const [x, y] = center(pip()), cs = boardRect().cs, [dx, dy] = DIRS[hint.act], r = cs * .2 * (1.2 + pulse * .2);
     ctx.save(); ctx.translate(x + dx * cs * .62, y + dy * cs * .62); ctx.rotate(Math.atan2(dy, dx));
     ctx.fillStyle = '#ffcf3a'; ctx.strokeStyle = '#e08a00'; ctx.lineWidth = 1.5;
@@ -446,19 +500,28 @@ function drawHud() {
   text('echoes', 305, 47, 9, '#8a7ac0', 700);
   for (let k = 0; k < lv.echoes; k++) { const on = k < leftEchoes(); ell(290 + k * 22 - (lv.echoes - 1) * 0, 59, 7, 6, on ? '#6cc4f5' : 'rgba(108,196,245,.25)'); }
   if (!lv.echoes) text('none', 305, 63, 11, '#b0a4d8', 700);
-  // The level title and turn clock.
+  // The level title and a small restart button.
   text(lv.title, 180, 98, 17, '#4a3590', 900);
-  text(`turn ${now()}`, 180, 118, 11, '#8a7ac0', 700);
-  // A small restart button.
-  pill(300, 84, 48, 28); text('↺', 324, 104, 16, '#7a5ad0', 900);
-  // A turn bar: each echo's walk length, with a marker at now.
-  const maxLen = Math.max(1, ...echoes.map(e => e.length - 1), now());
-  echoes.forEach((e, i) => {
-    const y = 128 + i * 7, w = 160 * (e.length - 1) / maxLen;
-    ctx.fillStyle = 'rgba(108,196,245,.35)'; rrect(100, y, 160, 4, 2); ctx.fill();
-    ctx.fillStyle = '#6cc4f5'; rrect(100, y, Math.max(4, w), 4, 2); ctx.fill();
-  });
-  if (echoes.length) { const x = 100 + 160 * Math.min(1, now() / maxLen); ctx.fillStyle = '#ff7eb3'; ctx.beginPath(); ctx.arc(x, 130 + (echoes.length - 1) * 3.5, 4, 0, TAU); ctx.fill(); }
+  pill(300, 80, 48, 28); text('↺', 324, 100, 16, stuck() ? '#e0603a' : '#7a5ad0', 900);
+  drawCoach();
+}
+// The coach: a speech bubble from a little Bo above the board.
+function coachMsg() {
+  if (stuck()) return { text: 'Oops, no way to the portal now. Tap Undo to go back, or ↺ to start again.', col: '#d0603a' };
+  if (hint && !hint.stuck) return { text: hint.act === 5 ? `Tap Rewind now. ${hint.left} turns to go.` : hint.act === 4 ? `Wait one turn. ${hint.left} turns to go.` : `Step ${DIR_NAMES[hint.act]}. ${hint.left} turns to go.`, col: '#b07000' };
+  const c = coachLine();
+  if (note && (!c.guide || note.col === '#d0603a')) return note;
+  return { text: c.text, col: '#4a3590' };
+}
+function drawCoach() {
+  const m = coachMsg(), x = 52, y = 116, w = 296, lines = wrapText(m.text, w - 24, 13).slice(0, 3), h = 14 + lines.length * 16;
+  ctx.fillStyle = 'rgba(90,60,160,.12)'; rrect(x, y + 3, w, h, 14); ctx.fill();
+  ctx.fillStyle = '#ffffff'; rrect(x, y, w, h, 14); ctx.fill();
+  ctx.strokeStyle = m.col === '#4a3590' ? 'rgba(120,90,200,.3)' : m.col; ctx.lineWidth = 1.5; ctx.stroke();
+  // The bubble's tail points at the little coach bot.
+  ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.moveTo(x + 1, y + 14); ctx.lineTo(x - 9, y + 20); ctx.lineTo(x + 1, y + 26); ctx.fill();
+  drawBot(28, y + 24, .8, false, 0, 1, 0);
+  lines.forEach((l, i) => text(l, x + w / 2, y + 21 + i * 16, 13, m.col, 700));
 }
 const BTN_Y = 538;
 const BTNS = [{ id: 'undo', x: 12, w: 78, label: 'Undo' }, { id: 'wait', x: 96, w: 78, label: 'Wait' }, { id: 'rewind', x: 180, w: 96, label: 'Rewind' }, { id: 'hint', x: 282, w: 66, label: 'Hint' }];
@@ -466,26 +529,23 @@ function drawButtons() {
   const y = BTN_Y, h = 50;
   for (const bt of BTNS) {
     let off = false, glow = false;
-    if (bt.id === 'undo') off = !history.length;
-    if (bt.id === 'rewind') { off = leftEchoes() <= 0 || now() === 0; glow = hint && hint.act === 5; }
-    if (bt.id === 'wait') glow = hint && hint.act === 4;
+    if (bt.id === 'undo') { off = !history.length; glow = stuck() && !off; }
+    if (bt.id === 'rewind') { off = leftEchoes() <= 0 || now() === 0; glow = pointAct() === 5; }
+    if (bt.id === 'wait') glow = pointAct() === 4;
     ctx.globalAlpha = off ? .4 : 1;
     const main = bt.id === 'rewind';
     ctx.fillStyle = main ? '#3a8ad0' : '#b3a0ea'; rrect(bt.x, y + 5, bt.w, h, 18); ctx.fill();
     ctx.fillStyle = main ? lin(0, y, 0, y + h, [[0, '#8fd8ff'], [1, '#4aa8e0']]) : lin(0, y, 0, y + h, [[0, '#ffffff'], [1, '#f1ebff']]); rrect(bt.x, y, bt.w, h, 18); ctx.fill();
     if (glow) { ctx.strokeStyle = '#ffb300'; ctx.lineWidth = 3 + Math.sin(T * 6) * 1.2; rrect(bt.x - 2, y - 2, bt.w + 4, h + 4, 20); ctx.stroke(); }
     text(bt.label, bt.x + bt.w / 2, y + 22, 14, main ? '#ffffff' : '#4a3590', 800);
-    if (main) text(`${leftEchoes()} left`, bt.x + bt.w / 2, y + 38, 10, 'rgba(255,255,255,.85)', 700);
+    if (glow) { const by = y - 14 + Math.sin(T * 6) * 3; ctx.fillStyle = '#ffb300'; ctx.beginPath(); ctx.moveTo(bt.x + bt.w / 2 - 9, by - 8); ctx.lineTo(bt.x + bt.w / 2 + 9, by - 8); ctx.lineTo(bt.x + bt.w / 2, by + 3); ctx.closePath(); ctx.fill(); }
+    if (main) text(leftEchoes() > 0 ? `make echo (${leftEchoes()})` : 'no echoes', bt.x + bt.w / 2, y + 38, 10, 'rgba(255,255,255,.9)', 700);
     else if (bt.id === 'wait') text('stand still', bt.x + bt.w / 2, y + 38, 9, '#8a7ac0', 700);
     else if (bt.id === 'undo') text('one turn', bt.x + bt.w / 2, y + 38, 9, '#8a7ac0', 700);
     else text('-1 star', bt.x + bt.w / 2, y + 38, 9, '#8a7ac0', 700);
     ctx.globalAlpha = 1;
   }
-  let msg = lv.tip, col = '#7a6ab0';
-  if (hint && hint.stuck) { msg = 'No way to the portal from here. Undo or restart!'; col = '#e0603a'; }
-  else if (hint) { msg = hint.act === 5 ? `Press Rewind now. ${hint.left} turns to go.` : hint.act === 4 ? `Wait one turn. ${hint.left} turns to go.` : `Step ${DIR_NAMES[hint.act]}. ${hint.left} turns to go.`; col = '#c08000'; }
-  else if (bump && T - bump.t < 1.2 && bump.closed) { msg = 'That door is closed. Its pads must all be pressed.'; col = '#e0603a'; }
-  wrapText(msg, 340, 12).forEach((l, i, all) => text(l, 180, 628 - (all.length - 1 - i) * 15, 12, col, 700));
+  text('Swipe, or tap a square next to Bo.  Tap Bo to wait.', 180, 620, 11, '#9a8ac0', 700);
 }
 
 let btnY = 0;
@@ -503,10 +563,10 @@ function card(title, lines, y0, h) {
 }
 function drawCards() {
   if (state === 'intro') {
-    card('Echo Bot', ['Walk Bo to the star portal.', 'A door opens while its pads are pressed.', 'Press Rewind: your walk becomes an echo', 'that does it again, step for step,', 'while you start over. Team up with you!'], 110, 380);
+    card('Echo Bot', ['Help Bo reach the star portal.', 'A door opens while someone', 'stands on its button.', 'Rewind turns your walk into an echo:', 'a helper Bo that walks it again.'], 110, 380);
     drawBot(150, 330, 1.3, false, 0, 1, 0); drawBot(210, 330, 1.3, true, 1, 3, 0);
     button(80, 380, 200, 56, "Let's go"); btnY = 380;
-    text('draft 1  ·  sound on', 180, 470, 11, '#9a8ac0', 500);
+    text('draft 2  ·  sound on', 180, 470, 11, '#9a8ac0', 500);
   } else if (state === 'won') {
     const last = levelNo === LEVELS.length - 1;
     card(`Level ${levelNo + 1}`, [stars === 3 ? 'Best plan!' : `${turns} turns. Best is ${lv.par}.`, hintUsed ? 'A hint helped: up to two stars.' : stars < 3 ? `Try it in ${lv.par} turns for three stars.` : ''], 150, 290);
@@ -602,7 +662,7 @@ if (Q.has('play')) {
 }
 if (Q.has('hint')) { state = 'play'; showHint(); }
 if (Q.has('won')) { state = 'won'; stars = 2; turns = lv.par + 1; }
-window.__eb = { LEVELS, parse, solve, bestAction, tryStep, startLevel, act, rewind, undo, showHint, update, WAIT,
+window.__eb = { refreshAdvice, coachMsg, pointAct, get advice() { return advice; }, LEVELS, parse, solve, bestAction, tryStep, startLevel, act, rewind, undo, showHint, update, WAIT,
   get lv() { return lv; }, get traj() { return traj; }, get echoes() { return echoes; }, get turns() { return turns; }, get state() { return state; },
   get stars() { return stars; }, get hint() { return hint; }, tick: dt => { T += dt; update(); }, clearAnim: () => { anim = null; } };
 requestAnimationFrame(frame);
