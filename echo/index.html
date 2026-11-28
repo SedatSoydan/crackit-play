@@ -420,7 +420,7 @@ const leftEchoes = () => lv.echoes - echoes.length;
 function busy() { return (anim && T - anim.t < anim.dur) || winAt >= 0; }
 
 function act(d) {
-  if (state !== 'play' || busy()) return;
+  if (state !== 'play' || busy() || stuck()) return;
   audio();
   const p = pip(), t = now();
   const q = tryStep(lv, echoes, p, t, d);
@@ -456,7 +456,7 @@ function act(d) {
   }
 }
 function rewind() {
-  if (state !== 'play' || busy() || leftEchoes() <= 0 || now() === 0) return;
+  if (state !== 'play' || busy() || stuck() || leftEchoes() <= 0 || now() === 0) return;
   audio();
   history.push({ kind: 'rewind', traj });
   echoes.push(traj.slice());
@@ -475,6 +475,15 @@ function undo() {
   hint = null; note = null;
   queueAdvice();
   if (again) { refreshAdvice(); showHint(); }
+}
+// Go back to the last moment the portal could still be reached.
+function goBack() {
+  if (state !== 'play' || busy()) return;
+  refreshAdvice();
+  let guard = 0;
+  while (stuck() && history.length && guard++ < 500) { undo(); refreshAdvice(); }
+  hint = null;
+  note = { text: 'Back to where it went wrong. From here there is still a way!', col: '#2f9a62' };
 }
 function restart() { if (state !== 'play') return; audio(); sClick(); startLevel(levelNo); }
 function showHint() {
@@ -739,7 +748,7 @@ function drawHud() {
 }
 // The coach: a speech bubble from a little Bo above the board.
 function coachMsg() {
-  if (stuck()) return { text: 'Oops, no way to the portal now. Tap Undo to go back, or ↺ to start again.', col: '#d0603a' };
+  if (stuck()) return { text: 'Dead end! There is no way to the portal from here. Go back to where it went wrong, or start again.', col: '#d0603a' };
   if (hint && !hint.stuck && hint.act === 6) return { text: 'This walk left the best plan. Tap Undo until the hint shows a move.', col: '#b07000' };
   if (hint && !hint.stuck) return { text: hint.act === 5 ? `Tap Rewind now. ${hint.left} turns to go.` : hint.act === 4 ? `Wait one turn. ${hint.left} turns to go.` : `Step ${DIR_NAMES[hint.act]}. ${hint.left} turns to go.`, col: '#b07000' };
   const c = coachLine();
@@ -760,6 +769,16 @@ const BTN_Y = 538;
 const BTNS = [{ id: 'undo', x: 12, w: 78, label: 'Undo' }, { id: 'wait', x: 96, w: 78, label: 'Wait' }, { id: 'rewind', x: 180, w: 96, label: 'Rewind' }, { id: 'hint', x: 282, w: 66, label: 'Hint' }];
 function drawButtons() {
   const y = BTN_Y, h = 50;
+  if (stuck()) {
+    for (const [x, w, label, sub, main] of [[12, 162, 'Go back', 'to where it went wrong', true], [186, 162, 'Start again', 'the whole level', false]]) {
+      ctx.fillStyle = main ? '#3f9e62' : '#8cc874'; rrect(x, y + 5, w, h, 18); ctx.fill();
+      ctx.fillStyle = main ? lin(0, y, 0, y + h, [[0, '#74d394'], [1, '#4fb874']]) : lin(0, y, 0, y + h, [[0, '#ffffff'], [1, '#eef8e6']]); rrect(x, y, w, h, 18); ctx.fill();
+      text(label, x + w / 2, y + 22, 15, main ? '#ffffff' : '#2f5a32', 900);
+      text(sub, x + w / 2, y + 38, 10, main ? 'rgba(255,255,255,.9)' : '#6a8f62', 700);
+    }
+    text('Bo stops here: this walk cannot reach the portal.', 180, 620, 11, '#5f8a58', 700);
+    return;
+  }
   for (const bt of BTNS) {
     let off = false, glow = false;
     if (bt.id === 'undo') { off = !history.length; glow = (stuck() || pointAct() === 6) && !off; }
@@ -851,6 +870,7 @@ cv.addEventListener('pointerdown', e => {
   }
   if (y >= 30 && y <= 72 && x < 136) { sClick(); if (x < 50) startLevel(levelNo - 1); else if (x > 100) startLevel(levelNo + 1); return; }
   if (y >= 80 && y <= 116 && x > 296) { restart(); return; }
+  if (y >= BTN_Y && y <= BTN_Y + 56 && stuck()) { if (x < 180) goBack(); else restart(); return; }
   if (y >= BTN_Y && y <= BTN_Y + 56) { for (const bt of BTNS) if (x >= bt.x && x <= bt.x + bt.w) ({ undo, wait: () => act(WAIT), rewind, hint: showHint })[bt.id](); return; }
   swipe = { x, y };
 });
@@ -902,7 +922,7 @@ if (Q.has('play')) {
 }
 if (Q.has('hint')) { state = 'play'; showHint(); }
 if (Q.has('won')) { state = 'won'; if (!Q.has('play')) { stars = 2; turns = lv.par + 1; } }
-window.__eb = { levelDef, dailyDef, turnRows, setDaily: v => { daily = v; }, get DATA() { return DATA; }, makeLevel, spec, levelDef, parseLevel, setHold: v => { HOLD = v; }, CAMPAIGN, refreshAdvice, coachMsg, pointAct, get advice() { return advice; }, LEVELS, parse, solve, bestAction, tryStep, startLevel, act, rewind, undo, showHint, update, WAIT,
+window.__eb = { goBack, get history() { return history; }, levelDef, dailyDef, turnRows, setDaily: v => { daily = v; }, get DATA() { return DATA; }, makeLevel, spec, levelDef, parseLevel, setHold: v => { HOLD = v; }, CAMPAIGN, refreshAdvice, coachMsg, pointAct, get advice() { return advice; }, LEVELS, parse, solve, bestAction, tryStep, startLevel, act, rewind, undo, showHint, update, WAIT,
   get lv() { return lv; }, get traj() { return traj; }, get echoes() { return echoes; }, get turns() { return turns; }, get state() { return state; },
   get stars() { return stars; }, get hint() { return hint; }, tick: dt => { T += dt; update(); }, clearAnim: () => { anim = null; } };
 requestAnimationFrame(frame);
