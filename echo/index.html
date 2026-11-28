@@ -709,7 +709,7 @@ function drawHud() {
   text('›', 120, 58, 20, '#3f8a3a', 800);
   pill(142, 32, 112, 38);
   text(`${turns}`, 168, 59, 22, '#244a26', 900);
-  text('turns', 210, 48, 10, '#6a8f62', 700);
+  text('all walks', 210, 48, 10, '#6a8f62', 700);
   text(`best ${lv.par}`, 210, 63, 12, '#3a7a34', 800);
   pill(262, 32, 86, 38);
   // Echoes left as little bot heads.
@@ -781,6 +781,11 @@ function card(title, lines, y0, h) {
   text(title, 180, y0 + 46, 26, '#2f7a32', 900);
   lines.forEach((l, i) => text(l, 180, y0 + 78 + i * 22, 14, '#34503a', 500));
 }
+// Where the total comes from: each echo's walk, then Bo's last walk.
+function walkSum() {
+  if (!echoes.length) return `${turns} turns`;
+  return [...echoes.map((e, i) => `Echo ${i + 1}: ${e.length - 1}`), `Bo: ${traj.length - 1}`].join(' + ') + ` = ${turns} turns`;
+}
 function drawCards() {
   if (state === 'intro') {
     card('Echo Bot', ['Help Bo reach the star portal.', 'A door opens while someone', 'stands on its button.', 'Rewind turns your walk into an echo:', 'a helper Bo that walks it again.'], 110, 380);
@@ -789,7 +794,7 @@ function drawCards() {
     text('draft 4  ·  sound on', 180, 470, 11, '#5f8a58', 500);
   } else if (state === 'won') {
     const last = levelNo === CAMPAIGN - 1;
-    card(daily ? 'Daily lab' : last ? 'Path done!' : levelNo < CAMPAIGN ? `Level ${levelNo + 1}` : `Endless ${levelNo - CAMPAIGN + 1}`, [stars === 3 ? 'Best plan!' : `${turns} turns. Best is ${lv.par}.`, hintUsed ? 'A hint helped: up to two stars.' : stars < 3 ? `Try it in ${lv.par} turns for three stars.` : ''], 150, 290);
+    card(daily ? 'Daily lab' : last ? 'Path done!' : levelNo < CAMPAIGN ? `Level ${levelNo + 1}` : `Endless ${levelNo - CAMPAIGN + 1}`, [walkSum(), stars === 3 ? (hintUsed ? 'Best plan! A hint helped: two stars.' : 'Best plan!') : `Best is ${lv.par}. ${hintUsed ? 'A hint helped: up to two stars.' : 'Try it for three stars!'}`], 150, 290);
     for (let i = 0; i < 3; i++) star(124 + i * 56, 286, 22, i < stars ? '#ffc93a' : 'rgba(90,140,80,.3)', i < stars ? '#e09a00' : null);
     if (last) text('All 30 labs! Endless labs come next.', 180, 254, 13, '#2f9a62', 800);
     button(80, 322, 200, 54, daily ? 'Play again' : last ? 'Endless' : 'Next level'); btnY = 322;
@@ -883,7 +888,7 @@ if (Q.has('play')) {
   for (const ch of Q.get('play') || '') { if (ch === '*') rewind(); else act('urdlw'.indexOf(ch)); anim = null; }
 }
 if (Q.has('hint')) { state = 'play'; showHint(); }
-if (Q.has('won')) { state = 'won'; stars = 2; turns = lv.par + 1; }
+if (Q.has('won')) { state = 'won'; if (!Q.has('play')) { stars = 2; turns = lv.par + 1; } }
 window.__eb = { levelDef, dailyDef, turnRows, setDaily: v => { daily = v; }, get DATA() { return DATA; }, makeLevel, spec, levelDef, parseLevel, setHold: v => { HOLD = v; }, CAMPAIGN, refreshAdvice, coachMsg, pointAct, get advice() { return advice; }, LEVELS, parse, solve, bestAction, tryStep, startLevel, act, rewind, undo, showHint, update, WAIT,
   get lv() { return lv; }, get traj() { return traj; }, get echoes() { return echoes; }, get turns() { return turns; }, get state() { return state; },
   get stars() { return stars; }, get hint() { return hint; }, tick: dt => { T += dt; update(); }, clearAnim: () => { anim = null; } };
