@@ -1,0 +1,292 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="robots" content="noindex, nofollow">
+<title>Otter Bubbles</title>
+<style>
+html,body{margin:0;height:100%;background:#7fd4e6;overflow:hidden;touch-action:none;-webkit-user-select:none;user-select:none}
+canvas{display:block;margin:0 auto}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script>
+// Otter Bubbles, draft 1: an otter blows numbered bubbles on a pond; pop them
+// in order as fast as you can in 60 seconds.
+const cv = document.getElementById('c'), ctx = cv.getContext('2d');
+const W = 360, H = 640;
+let scale = 1, dpr = 1;
+function resize() {
+  dpr = window.devicePixelRatio || 1;
+  scale = Math.min(innerWidth / W, innerHeight / H);
+  cv.width = W * scale * dpr; cv.height = H * scale * dpr;
+  cv.style.width = W * scale + 'px'; cv.style.height = H * scale + 'px';
+}
+resize(); addEventListener('resize', resize);
+const Q = new URLSearchParams(location.search);
+const TAU = Math.PI * 2;
+const RUN_TIME = 60, HINT_AFTER = 3, R_BUB = 25;
+const AREA = { x0: 30, x1: 330, y0: 150, y1: 470 };
+
+// ---------- rules
+// A set: the bubble labels in the order to pop, and how fast they drift.
+function setSpec(n) {
+  const up = k => Array.from({ length: k }, (_, i) => String(i + 1));
+  const down = k => up(k).reverse();
+  const mixed = k => { const out = []; for (let i = 0; i < k; i++) { out.push(String(i + 1), 'ABCDEFGHIJ'[i]); } return out; };
+  if (n < 2) return { kind: 'up', labels: up(5), speed: 10 };
+  if (n < 4) return { kind: 'up', labels: up(8), speed: 16 };
+  if (n < 6) return { kind: 'up', labels: up(12), speed: 20 };
+  if (n === 6) return { kind: 'down', labels: down(10), speed: 20 };
+  if (n === 7) return { kind: 'up', labels: up(12), speed: 22 };
+  if (n === 8) return { kind: 'mixed', labels: mixed(5), speed: 22 };
+  const k = (n - 9) % 3, big = Math.min(3, Math.floor((n - 9) / 3));
+  if (k === 0) return { kind: 'down', labels: down(12 + big), speed: 24 + big * 3 };
+  if (k === 1) return { kind: 'up', labels: up(13 + big), speed: 24 + big * 3 };
+  return { kind: 'mixed', labels: mixed(6 + Math.min(1, big)), speed: 24 + big * 3 };
+}
+function rng(seed) { let a = seed >>> 0; return () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+let R = rng(Number(Q.get('seed')) || Date.now());
+// Bubbles spread out over the pond, never touching.
+function place(count) {
+  const out = [];
+  for (let guard = 0; out.length < count && guard < 5000; guard++) {
+    const x = AREA.x0 + R_BUB + R() * (AREA.x1 - AREA.x0 - 2 * R_BUB), y = AREA.y0 + R_BUB + R() * (AREA.y1 - AREA.y0 - 2 * R_BUB);
+    const gap = count > 12 ? 2.15 : 2.5;
+    if (out.every(b => Math.hypot(b.x - x, b.y - y) > R_BUB * gap)) out.push({ x, y });
+  }
+  return out;
+}
+
+// ---------- state
+let state = 'intro', T = 0;
+let setNo = 0, spec = null, bubbles = [], next = 0, score = 0, best = 0, streak = 0, sets = 0, popped = 0;
+let endAt = 0, lastGood = 0, banner = null, pops = [], cheer = -10, wobble = null, penalty = -10;
+try { best = Number(localStorage.getItem('otter-best') || 0); } catch (e) { /* storage off */ }
+
+function newRun() {
+  setNo = Number(Q.get('set') || 1) - 1; score = 0; streak = 0; sets = 0; popped = 0;
+  state = 'play'; endAt = T + RUN_TIME; newSet();
+}
+function newSet() {
+  spec = setSpec(setNo); next = 0; lastGood = T;
+  const spots = place(spec.labels.length);
+  bubbles = spec.labels.map((label, i) => {
+    const a = R() * TAU;
+    return { label, x: spots[i].x, y: spots[i].y, vx: Math.cos(a) * spec.speed, vy: Math.sin(a) * spec.speed, born: T + i * .05, popped: false, ph: R() * TAU };
+  });
+  if (spec.kind === 'down' && (setNo === 6 || setNo % 3 === 0)) banner = { text: 'Count down!', t: T };
+  else if (spec.kind === 'mixed') banner = { text: 'Number, letter, number…', t: T };
+  else banner = null;
+}
+function update(dt) {
+  if (state !== 'play') return;
+  if (T >= endAt) { finish(); return; }
+  // Drift, bounce off the pond's edges, and gently push apart.
+  for (const b of bubbles) {
+    if (b.popped) continue;
+    b.x += b.vx * dt; b.y += b.vy * dt;
+    if (b.x < AREA.x0 + R_BUB) { b.x = AREA.x0 + R_BUB; b.vx = Math.abs(b.vx); }
+    if (b.x > AREA.x1 - R_BUB) { b.x = AREA.x1 - R_BUB; b.vx = -Math.abs(b.vx); }
+    if (b.y < AREA.y0 + R_BUB) { b.y = AREA.y0 + R_BUB; b.vy = Math.abs(b.vy); }
+    if (b.y > AREA.y1 - R_BUB) { b.y = AREA.y1 - R_BUB; b.vy = -Math.abs(b.vy); }
+  }
+  for (let i = 0; i < bubbles.length; i++) for (let j = i + 1; j < bubbles.length; j++) {
+    const a = bubbles[i], b = bubbles[j];
+    if (a.popped || b.popped) continue;
+    const dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy) || 1, min = R_BUB * 2.1;
+    if (d < min) { const push = (min - d) / 2, nx = dx / d, ny = dy / d; a.x -= nx * push; a.y -= ny * push; b.x += nx * push; b.y += ny * push; [a.vx, b.vx] = [b.vx, a.vx]; [a.vy, b.vy] = [b.vy, a.vy]; }
+  }
+}
+function finish() {
+  state = 'over';
+  if (score > best) { best = score; try { localStorage.setItem('otter-best', best); } catch (e) { /* storage off */ } }
+  fanfare();
+}
+// The bubble under a tap, or -1.
+function bubbleAt(x, y) {
+  let hit = -1, bd = R_BUB + 8;
+  bubbles.forEach((b, i) => { if (!b.popped && T >= b.born) { const d = Math.hypot(b.x - x, b.y - y); if (d < bd) { bd = d; hit = i; } } });
+  return hit;
+}
+function tapBubble(i) {
+  if (state !== 'play' || i < 0) return;
+  const b = bubbles[i];
+  if (b.label !== spec.labels[next]) {
+    streak = 0; endAt -= 1; penalty = T; wobble = { i, t: T }; blip();
+    return;
+  }
+  b.popped = true; next++; popped++; streak++; lastGood = T;
+  const gain = 10 + Math.min(streak, 10); score += gain;
+  for (let k = 0; k < 10; k++) pops.push({ x: b.x, y: b.y, a: k / 10 * TAU, t: T });
+  pops.push({ x: b.x, y: b.y - 30, text: `+${gain}`, t: T });
+  pop(next);
+  if (next === spec.labels.length) {
+    const bonus = 25 + spec.labels.length * 2; score += bonus; sets++; cheer = T;
+    pops.push({ x: 180, y: 300, text: `Set done! +${bonus}`, t: T, big: true });
+    setNo++; setTimeout(() => { if (state === 'play') newSet(); }, 450);
+  }
+}
+
+// ---------- drawing helpers
+function rrect(x, y, w, h, r) { ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r); ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath(); }
+function ell(x, y, rx, ry, col, rot = 0) { if (rx <= .2 || ry <= .2) return; ctx.fillStyle = col; ctx.beginPath(); ctx.ellipse(x, y, rx, ry, rot, 0, TAU); ctx.fill(); }
+function lin(x0, y0, x1, y1, stops) { const g = ctx.createLinearGradient(x0, y0, x1, y1); stops.forEach(([o, c]) => g.addColorStop(o, c)); return g; }
+function rad(x, y, r, stops) { const g = ctx.createRadialGradient(x, y, 0, x, y, Math.max(1, r)); stops.forEach(([o, c]) => g.addColorStop(o, c)); return g; }
+function text(s, x, y, size, col, weight = 800, align = 'center') { ctx.fillStyle = col; ctx.font = `${weight} ${size}px "Trebuchet MS", system-ui, sans-serif`; ctx.textAlign = align; ctx.fillText(s, x, y); }
+function pill(x, y, w, h) { ctx.fillStyle = 'rgba(20,90,110,.18)'; rrect(x, y + 3, w, h, h / 2); ctx.fill(); ctx.fillStyle = '#ffffff'; rrect(x, y, w, h, h / 2); ctx.fill(); }
+
+// ---------- scene
+function drawPond() {
+  ctx.fillStyle = lin(0, 0, 0, H, [[0, '#9fe3ef'], [.5, '#6fcde0'], [1, '#4bb3cf']]); ctx.fillRect(0, 0, W, H);
+  // Soft ripples.
+  ctx.strokeStyle = 'rgba(255,255,255,.22)'; ctx.lineWidth = 1.5;
+  for (let i = 0; i < 9; i++) { const x = (i * 97) % W, y = 160 + (i * 61) % 330, r = 18 + ((T * 8 + i * 13) % 30); ctx.beginPath(); ctx.ellipse(x, y, r, r * .4, 0, 0, TAU); ctx.stroke(); }
+  // Lily pads and reeds at the edges.
+  for (const [x, y, r] of [[10, 170, 30], [352, 260, 28], [6, 420, 26], [356, 470, 24]]) {
+    ell(x, y + 3, r, r * .55, 'rgba(20,90,60,.25)'); ell(x, y, r, r * .55, '#5cbf6a');
+    ctx.fillStyle = '#6fcde0'; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + r, y - r * .12); ctx.lineTo(x + r, y + r * .12); ctx.fill();
+  }
+  ell(20, 160, 6, 4, '#ff9ec7'); ell(24, 157, 4, 3, '#ffd0e3');
+}
+function drawOtter() {
+  const cx = 180, cy = 560 + Math.sin(T * 2) * 3;
+  const happy = T - cheer < .8, wiggle = happy ? Math.sin((T - cheer) * 20) * .06 : 0;
+  ctx.save(); ctx.translate(cx, cy); ctx.rotate(wiggle);
+  // Water ring around the otter.
+  ell(0, 18, 92, 22, 'rgba(255,255,255,.25)');
+  // Tail, body (on its back), belly.
+  ell(70, 10, 26, 10, '#8a5a3a', -.2);
+  ell(0, 6, 72, 30, '#a06a44');
+  ell(-4, 2, 52, 21, '#f3d6b5');
+  // Feet up.
+  ell(48, -14, 9, 7, '#8a5a3a'); ell(36, -18, 8, 6, '#8a5a3a');
+  // Head.
+  ell(-66, -6, 28, 25, '#a06a44');
+  ell(-70, 0, 18, 13, '#f3d6b5');
+  ell(-58, -28, 6, 6, '#8a5a3a'); ell(-84, -24, 6, 6, '#8a5a3a');
+  const blink = (T % 3.4) < .12;
+  if (blink || happy) { ctx.strokeStyle = '#2a1a10'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(-76, -10, 3.2, Math.PI * 1.1, Math.PI * 1.9); ctx.stroke(); ctx.beginPath(); ctx.arc(-60, -10, 3.2, Math.PI * 1.1, Math.PI * 1.9); ctx.stroke(); }
+  else { ell(-76, -10, 3, 3.4, '#2a1a10'); ell(-60, -10, 3, 3.4, '#2a1a10'); ell(-75, -11.5, 1, 1, '#fff'); ell(-59, -11.5, 1, 1, '#fff'); }
+  ell(-68, -2, 4.5, 3, '#3a2418');
+  ctx.strokeStyle = '#3a2418'; ctx.lineWidth = 1.6; ctx.beginPath(); ctx.arc(-68, 2, 4, .2, Math.PI - .2); ctx.stroke();
+  ell(-84, 0, 4, 2.5, 'rgba(255,120,140,.55)'); ell(-52, 0, 4, 2.5, 'rgba(255,120,140,.55)');
+  // Paws holding the sign with the next bubble.
+  ctx.fillStyle = '#fffaf0'; rrect(-30, -62, 60, 40, 10); ctx.fill();
+  ctx.strokeStyle = '#8a5a3a'; ctx.lineWidth = 2; ctx.stroke();
+  ell(-30, -30, 8, 7, '#8a5a3a'); ell(30, -30, 8, 7, '#8a5a3a');
+  if (state === 'play' && spec && next < spec.labels.length) {
+    text('next', 0, -48, 9, '#9a7a5a', 800);
+    text(spec.labels[next], 0, -28, 20, '#1f6f8b', 900);
+  } else text('♥', 0, -32, 22, '#ff7fa0', 900);
+  ctx.restore();
+}
+function drawBubble(b, i) {
+  if (b.popped || T < b.born) return;
+  const grow = Math.min(1, (T - b.born) / .25);
+  let x = b.x + Math.sin(T * 2 + b.ph) * 2, y = b.y + Math.cos(T * 1.7 + b.ph) * 2, r = R_BUB * grow;
+  if (wobble && wobble.i === i && T - wobble.t < .4) x += Math.sin((T - wobble.t) * 50) * 5;
+  const isNext = !!spec && state === 'play' && spec.labels[next] === b.label, hint = isNext && T - lastGood > HINT_AFTER;
+  if (hint) { ctx.fillStyle = rad(x, y, r * 1.8, [[0, 'rgba(255,240,140,.7)'], [1, 'rgba(255,240,140,0)']]); ctx.beginPath(); ctx.arc(x, y, r * 1.8, 0, TAU); ctx.fill(); }
+  ell(x, y + r * .9, r * .7, r * .2, 'rgba(20,80,100,.15)');
+  ctx.fillStyle = rad(x - r * .3, y - r * .3, r * 1.3, [[0, 'rgba(255,255,255,.95)'], [.55, 'rgba(225,245,255,.8)'], [1, 'rgba(170,220,255,.65)']]);
+  ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); ctx.fill();
+  // A rainbow rim and a shine.
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = lin(x - r, y - r, x + r, y + r, [[0, 'rgba(255,150,200,.8)'], [.5, 'rgba(150,200,255,.8)'], [1, 'rgba(160,240,180,.8)']]);
+  ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); ctx.stroke();
+  ell(x - r * .42, y - r * .45, r * .22, r * .12, 'rgba(255,255,255,.95)', -.6);
+  const letter = /[A-Z]/.test(b.label);
+  text(b.label, x, y + 8, b.label.length > 1 ? 20 : 22, letter ? '#c0457a' : '#1f6f8b', 900);
+}
+function drawPops() {
+  pops = pops.filter(p => T - p.t < (p.text ? (p.big ? 1.2 : .7) : .4));
+  for (const p of pops) {
+    const u = (T - p.t) / (p.text ? (p.big ? 1.2 : .7) : .4);
+    if (p.text) { ctx.globalAlpha = 1 - u; text(p.text, p.x, p.y - u * 26, p.big ? 24 : 14, p.big ? '#ffffff' : '#ffffff', 900); ctx.globalAlpha = 1; }
+    else ell(p.x + Math.cos(p.a) * u * 34, p.y + Math.sin(p.a) * u * 34, 3.5 * (1 - u), 3.5 * (1 - u), `rgba(255,255,255,${1 - u})`);
+  }
+}
+function drawHud() {
+  text('O T T E R   B U B B L E S', 180, 26, 13, '#ffffff', 800);
+  const left = Math.max(0, endAt - T);
+  pill(12, 38, 100, 38); text(`${Math.ceil(left)}`, 46, 65, 22, left < 10 ? '#e0603a' : '#1f6f8b', 900); text('sec', 84, 63, 11, '#6a9aaa', 700);
+  if (T - penalty < .6) text('-1', 100, 50, 14, '#e0603a', 900);
+  pill(120, 38, 120, 38); text(`${score}`, 180, 65, 22, '#1f6f8b', 900);
+  pill(248, 38, 100, 38); text(`best ${best}`, 298, 63, 14, '#6a9aaa', 800);
+  // The time bar.
+  ctx.fillStyle = 'rgba(255,255,255,.4)'; rrect(30, 88, 300, 8, 4); ctx.fill();
+  ctx.fillStyle = left < 10 ? '#ff8a6a' : '#ffffff'; rrect(30, 88, 300 * left / RUN_TIME, 8, 4); ctx.fill();
+  if (streak >= 3) text(`streak ${streak}`, 180, 122, 14, '#ffffff', 900);
+  if (banner && T - banner.t < 2) { const a = Math.min(1, (2 - (T - banner.t)) * 2); ctx.globalAlpha = a; ctx.fillStyle = '#ff9a3c'; rrect(70, 128, 220, 32, 16); ctx.fill(); text(banner.text, 180, 150, 15, '#ffffff', 900); ctx.globalAlpha = 1; }
+  text('Pop the bubbles in order. The otter shows the next one.', 180, 628, 11, '#ffffff', 700);
+}
+function button(x, y, w, h, label) {
+  ctx.fillStyle = '#d9792a'; rrect(x, y + 5, w, h, h / 2); ctx.fill();
+  ctx.fillStyle = lin(0, y, 0, y + h, [[0, '#ffb86b'], [1, '#ff9a3c']]); rrect(x, y, w, h, h / 2); ctx.fill();
+  text(label, x + w / 2, y + h / 2 + 7, 19, '#ffffff', 900);
+}
+let btnY = 0;
+function card(title, lines, y0, h) {
+  ctx.fillStyle = 'rgba(10,60,80,.45)'; ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = 'rgba(10,60,80,.25)'; rrect(26, y0 + 8, 308, h, 26); ctx.fill();
+  ctx.fillStyle = lin(0, y0, 0, y0 + h, [[0, '#ffffff'], [1, '#eaf9fc']]); rrect(26, y0, 308, h, 26); ctx.fill();
+  text(title, 180, y0 + 46, 26, '#1f6f8b', 900);
+  lines.forEach((l, i) => text(l, 180, y0 + 80 + i * 22, 14, '#2a5a6a', 500));
+}
+function drawCards() {
+  if (state === 'intro') {
+    card('Otter Bubbles', ['The otter blows numbered bubbles.', 'Pop them in order: 1, 2, 3…', 'as fast as you can.', 'You have 60 seconds!'], 100, 400);
+    ['1', '2', '3'].forEach((l, i) => drawBubble({ label: l, x: 110 + i * 70, y: 300, popped: false, born: -1, ph: i }, -1));
+    button(80, 400, 200, 56, "Let's go"); btnY = 400;
+    text('draft 1  ·  sound on', 180, 482, 11, '#6a9aaa', 500);
+  } else if (state === 'over') {
+    card(score > 0 && score >= best ? 'New best!' : "Time's up!", [`Score: ${score}`, `Bubbles popped: ${popped}`, `Sets done: ${sets}`, `Best: ${best}`], 140, 330);
+    button(80, 360, 200, 56, 'Play again'); btnY = 360;
+  }
+}
+
+// ---------- sound
+let AC = null, master = null;
+function audio() { if (!AC) { try { AC = new (window.AudioContext || window.webkitAudioContext)(); master = AC.createGain(); master.gain.value = .5; master.connect(AC.destination); } catch (e) { AC = null; } } if (AC && AC.state === 'suspended') AC.resume(); }
+function tone(f, when, dur, vol, type = 'sine', to = 0) {
+  if (!AC) return; const o = AC.createOscillator(), g = AC.createGain(); o.type = type; o.frequency.setValueAtTime(f, when); if (to) o.frequency.exponentialRampToValueAtTime(to, when + dur);
+  g.gain.setValueAtTime(0, when); g.gain.linearRampToValueAtTime(vol, when + .005); g.gain.exponentialRampToValueAtTime(.0005, when + dur);
+  o.connect(g); g.connect(master); o.start(when); o.stop(when + dur + .05);
+}
+// A pop that climbs a little with each bubble of the set.
+function pop(k) { if (AC) { const t = AC.currentTime, f = 500 + Math.min(k, 16) * 40; tone(f, t, .09, .14, 'sine', f * 1.8); } }
+function blip() { if (AC) tone(220, AC.currentTime, .18, .1, 'triangle', 160); }
+function fanfare() { if (AC) { const t = AC.currentTime; [523, 659, 784, 1047].forEach((f, i) => tone(f, t + i * .1, .4, .07, 'triangle')); } }
+
+// ---------- input
+function pagePos(e) { const r = cv.getBoundingClientRect(); return [(e.clientX - r.left) / scale, (e.clientY - r.top) / scale]; }
+cv.addEventListener('pointerdown', e => {
+  e.preventDefault();
+  const [x, y] = pagePos(e);
+  audio();
+  if (state === 'intro' || state === 'over') { if (y >= btnY && y <= btnY + 60) newRun(); return; }
+  tapBubble(bubbleAt(x, y));
+});
+addEventListener('keydown', e => { if ((state === 'intro' || state === 'over') && e.key === 'Enter') { audio(); newRun(); } });
+
+// ---------- frame
+let last = performance.now();
+function frame(now) {
+  const dt = Math.min(.05, (now - last) / 1000); last = now; T += dt;
+  update(dt);
+  ctx.setTransform(dpr * scale, 0, 0, dpr * scale, 0, 0);
+  drawPond();
+  if (state !== 'intro') { bubbles.forEach(drawBubble); drawPops(); drawOtter(); drawHud(); }
+  drawCards();
+  requestAnimationFrame(frame);
+}
+// ---------- test hooks: ?set=N starts at a later set; ?state=play|over.
+if (Q.has('state')) { newRun(); T += .5; if (Q.get('state') === 'over') { score = 412; popped = 31; sets = 4; finish(); } }
+window.__ob = { setSpec, place, newRun, tapBubble, bubbleAt, get bubbles() { return bubbles; }, get spec() { return spec; }, get next() { return next; }, get state() { return state; }, get score() { return score; }, get sets() { return sets; }, get left() { return endAt - T; }, tick: dt => { T += dt; update(dt); } };
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
