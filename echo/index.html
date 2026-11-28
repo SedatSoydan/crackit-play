@@ -427,7 +427,8 @@ function act(d) {
   if (q < 0) {
     const q0 = stepCell(lv, p, d), col = q0 >= 0 ? doorColor(lv, q0) : null;
     bump = { d, t: T, closed: !!col }; sBump();
-    if (col) note = { text: `This door is shut. Someone must stand on ${lv.pads[col].length > 1 ? 'both ' + COLOR_NAME[col] + ' buttons' : 'the ' + COLOR_NAME[col] + ' button'} to open it.`, col: '#d0603a' };
+    if (col && doorOpen(lv, q0, bodiesAt(t))) note = { text: `Too late! On the next turn nobody holds the ${COLOR_NAME[col]} button, so the door shuts.`, col: '#d0603a' };
+    else if (col) note = { text: `This door is shut. Someone must stand on ${lv.pads[col].length > 1 ? 'both ' + COLOR_NAME[col] + ' buttons' : 'the ' + COLOR_NAME[col] + ' button'} to open it.`, col: '#d0603a' };
     return;
   }
   history.push({ kind: 'step' });
@@ -600,9 +601,20 @@ function drawPads(t) {
   }
 }
 function drawDoors(t) {
-  const bodies = bodiesAt(t), b = boardRect(), cs = b.cs;
+  const bodies = bodiesAt(t), b = boardRect(), cs = b.cs, tags = [];
   for (const col in lv.doors) for (const d of lv.doors[col]) {
     const open = doorOpen(lv, d, bodies), [x, y] = cellXY(d), px = b.x + x * cs, py = b.y + y * cs, [c1, c2] = PAD[col];
+    // Bo's next step needs the door open on the next turn: tag a change.
+    if (state === 'play' && winAt < 0 && !(anim && T - anim.t < anim.dur)) {
+      const next = doorOpen(lv, d, [...echoes.map(e => echoAt(e, t + 1)), pip()]);
+      if (open !== next) {
+        tags.push(() => {
+        const lab = next ? 'opens!' : 'shuts!', tw = 44, tx = px + cs / 2, ty = py + cs - 17;
+        ctx.fillStyle = next ? '#2f9a62' : '#d0603a'; rrect(tx - tw / 2, ty - 1, tw, 15, 7); ctx.fill();
+        text(lab, tx, ty + 10, 10, '#ffffff', 900);
+        });
+      }
+    }
     // Two wooden posts.
     for (const ox of [3, cs - 9]) { ctx.fillStyle = '#8a5a30'; rrect(px + ox, py + 4, 6, cs - 6, 3); ctx.fill(); ctx.fillStyle = '#a8763f'; rrect(px + ox, py + 4, 4, cs - 8, 2); ctx.fill(); }
     if (open) {
@@ -620,6 +632,7 @@ function drawDoors(t) {
     const n = lv.pads[col].length, sy = py + cs * .54;
     for (let k = 0; k < n; k++) { ell(px + cs / 2 + (k - (n - 1) / 2) * 11, sy, 5, 4, '#ffffff'); ell(px + cs / 2 + (k - (n - 1) / 2) * 11, sy, 3.5, 2.6, c2); }
   }
+  tags.forEach(f => f());
 }
 // Bo, or an echo (ghost, with its number).
 function drawBot(x, y, s, ghost, num, face, t) {
