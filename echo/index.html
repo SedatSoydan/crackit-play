@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <title>Echo Bot</title>
 <style>
-html,body{margin:0;height:100%;background:#efe8ff;overflow:hidden;touch-action:none;-webkit-user-select:none;user-select:none}
+html,body{margin:0;height:100%;background:#bfe8ff;overflow:hidden;touch-action:none;-webkit-user-select:none;user-select:none}
 canvas{display:block;margin:0 auto}
 </style>
 </head>
@@ -519,46 +519,68 @@ function wrapText(s, maxW, size) {
   return out;
 }
 function pill(x, y, w, h) {
-  ctx.fillStyle = 'rgba(90,60,160,.14)'; rrect(x, y + 3, w, h, h / 2); ctx.fill();
-  ctx.fillStyle = lin(0, y, 0, y + h, [[0, '#ffffff'], [1, '#f5f0ff']]); rrect(x, y, w, h, h / 2); ctx.fill();
-  ctx.strokeStyle = 'rgba(120,90,200,.25)'; ctx.lineWidth = 1; ctx.stroke();
+  ctx.fillStyle = 'rgba(40,90,40,.14)'; rrect(x, y + 3, w, h, h / 2); ctx.fill();
+  ctx.fillStyle = lin(0, y, 0, y + h, [[0, '#ffffff'], [1, '#f2f9ec']]); rrect(x, y, w, h, h / 2); ctx.fill();
+  ctx.strokeStyle = 'rgba(60,120,60,.25)'; ctx.lineWidth = 1; ctx.stroke();
 }
 const PAD = { a: ['#ff7eb3', '#e0477f', '#ffd0e3'], b: ['#ffcf4a', '#e09a00', '#fff0b8'], c: ['#5fd39a', '#2c9f63', '#c8f5dd'] };
 
 // ---------- scene
+// A small hash, so each square keeps its own flowers and tufts.
+const cellHash = c => { let h = (c + 1) * 2654435761 + (lv ? lv.i * 97 : 0); h ^= h >>> 13; h = Math.imul(h, 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
 function drawBackdrop() {
-  ctx.fillStyle = lin(0, 0, 0, H, [[0, '#d9ccff'], [.4, '#efe8ff'], [1, '#f8f5ff']]); ctx.fillRect(0, 0, W, H);
-  // Soft lab shelves with toy shapes.
-  ctx.fillStyle = 'rgba(140,110,220,.12)';
-  for (const [x, y, r] of [[40, 110, 16], [320, 96, 20], [300, 600, 26], [50, 590, 18]]) { ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); ctx.fill(); }
-  ctx.fillStyle = 'rgba(140,110,220,.1)'; rrect(250, 112, 44, 28, 8); ctx.fill(); rrect(70, 92, 30, 30, 6); ctx.fill();
+  // Sky, soft clouds, two rows of hills, then the lawn under the buttons.
+  ctx.fillStyle = lin(0, 0, 0, 300, [[0, '#9fdcff'], [1, '#e4f6ff']]); ctx.fillRect(0, 0, W, H);
+  for (const [x, y, r] of [[60, 150, 18], [300, 128, 22], [210, 70, 14]]) {
+    ctx.fillStyle = 'rgba(255,255,255,.85)';
+    ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); ctx.arc(x + r, y + 4, r * .8, 0, TAU); ctx.arc(x - r, y + 5, r * .7, 0, TAU); ctx.fill();
+  }
+  ctx.fillStyle = '#b6e39a'; ctx.beginPath(); ctx.moveTo(0, 230); ctx.quadraticCurveTo(90, 170, 190, 215); ctx.quadraticCurveTo(290, 175, 360, 205); ctx.lineTo(360, H); ctx.lineTo(0, H); ctx.fill();
+  ctx.fillStyle = '#9fd67f'; ctx.beginPath(); ctx.moveTo(0, 262); ctx.quadraticCurveTo(140, 222, 250, 255); ctx.quadraticCurveTo(310, 240, 360, 250); ctx.lineTo(360, H); ctx.lineTo(0, H); ctx.fill();
+  ctx.fillStyle = lin(0, 500, 0, H, [[0, '#a9dc8a'], [1, '#c4ebab']]); ctx.fillRect(0, 520, W, H - 520);
 }
 function drawBoard() {
-  const b = boardRect();
-  ctx.fillStyle = 'rgba(80,50,150,.18)'; rrect(b.x - 10, b.y - 6, b.w + 20, b.h + 20, 20); ctx.fill();
-  ctx.fillStyle = '#ffffff'; rrect(b.x - 10, b.y - 10, b.w + 20, b.h + 20, 20); ctx.fill();
+  const b = boardRect(), cs = b.cs;
+  // A wooden garden bed frame.
+  ctx.fillStyle = 'rgba(40,80,30,.25)'; rrect(b.x - 10, b.y - 4, b.w + 20, b.h + 18, 18); ctx.fill();
+  ctx.fillStyle = lin(0, b.y - 10, 0, b.y + b.h + 10, [[0, '#c99a62'], [1, '#a8763f']]); rrect(b.x - 10, b.y - 10, b.w + 20, b.h + 20, 18); ctx.fill();
+  ctx.strokeStyle = 'rgba(255,230,190,.5)'; ctx.lineWidth = 1.5; rrect(b.x - 7, b.y - 7, b.w + 14, b.h + 14, 15); ctx.stroke();
+  ctx.fillStyle = '#7a5a34'; ctx.fillRect(b.x - 1, b.y - 1, b.w + 2, b.h + 2);
   for (let c = 0; c < lv.cell.length; c++) {
-    const [x, y] = cellXY(c), px = b.x + x * b.cs, py = b.y + y * b.cs;
-    if (isWall(lv, c)) continue;
-    ctx.fillStyle = (x + y) % 2 ? '#e9e1ff' : '#f2ecff'; ctx.fillRect(px, py, b.cs + .5, b.cs + .5);
+    const [x, y] = cellXY(c), px = b.x + x * cs, py = b.y + y * cs;
+    ctx.fillStyle = (x + y) % 2 ? '#8fd16c' : '#9cdb79'; ctx.fillRect(px, py, cs + .5, cs + .5);
+    if (isWall(lv, c) || lv.special.has(c) || c === lv.start || c === lv.exit) continue;
+    // Grass tufts and now and then a tiny flower.
+    const r = cellHash(c), tx = px + cs * (.2 + r * .5), ty = py + cs * (.25 + ((r * 7) % 1) * .5);
+    ctx.strokeStyle = 'rgba(60,140,50,.55)'; ctx.lineWidth = 1.4; ctx.beginPath();
+    ctx.moveTo(tx - 3, ty + 3); ctx.lineTo(tx - 4, ty - 2); ctx.moveTo(tx, ty + 3); ctx.lineTo(tx, ty - 4); ctx.moveTo(tx + 3, ty + 3); ctx.lineTo(tx + 4, ty - 2); ctx.stroke();
+    if (r < .35) {
+      const fx = px + cs * (.7 - r * .6), fy = py + cs * (.72 - r * .3), col = ['#ffffff', '#ffe25a', '#ff9ec7'][Math.floor(r * 30) % 3];
+      for (let k = 0; k < 5; k++) { const a = k * TAU / 5; ell(fx + Math.cos(a) * 2.6, fy + Math.sin(a) * 2.6, 2, 2, col); }
+      ell(fx, fy, 1.6, 1.6, '#f4a020');
+    }
   }
-  // Walls: raised soft blocks.
+  // Hedges: a dark base and round leafy clumps, some with flowers.
   for (let c = 0; c < lv.cell.length; c++) {
     if (!isWall(lv, c)) continue;
-    const [x, y] = cellXY(c), px = b.x + x * b.cs, py = b.y + y * b.cs, s = b.cs;
-    ctx.fillStyle = '#9d86d9'; rrect(px + 2, py + 5, s - 4, s - 4, 8); ctx.fill();
-    ctx.fillStyle = lin(0, py, 0, py + s, [[0, '#cbbcf5'], [1, '#b3a0ea']]); rrect(px + 2, py + 1, s - 4, s - 7, 8); ctx.fill();
-    ell(px + s * .32, py + s * .22, s * .14, s * .05, 'rgba(255,255,255,.5)');
+    const [x, y] = cellXY(c), px = b.x + x * cs, py = b.y + y * cs, r = cellHash(c + 500);
+    ctx.fillStyle = '#2f7a34'; rrect(px + 2, py + 6, cs - 4, cs - 6, cs * .28); ctx.fill();
+    ctx.fillStyle = '#3f9a42'; rrect(px + 2, py + 2, cs - 4, cs - 9, cs * .28); ctx.fill();
+    for (const [ox, oy, rr] of [[.3, .36, .2], [.68, .34, .21], [.5, .22, .2], [.48, .52, .19]]) ell(px + cs * ox, py + cs * oy, cs * rr, cs * rr * .9, '#4fae4c');
+    for (const [ox, oy, rr] of [[.36, .28, .09], [.62, .24, .08], [.5, .16, .07]]) ell(px + cs * ox, py + cs * oy, cs * rr, cs * rr * .8, '#79c96a');
+    if (r < .45) for (let k = 0; k < 3; k++) { const fx = px + cs * (.25 + ((r * (k + 3) * 13) % 1) * .5), fy = py + cs * (.25 + ((r * (k + 5) * 7) % 1) * .35); ell(fx, fy, 2.6, 2.6, r < .2 ? '#ffffff' : '#ff8fbf'); ell(fx, fy, 1.1, 1.1, '#ffd84a'); }
   }
 }
 function drawPortal() {
   const [cx, cy] = center(lv.exit), r = boardRect().cs * .38;
-  ctx.fillStyle = rad(cx, cy, r * 1.5, [[0, 'rgba(255,230,120,.7)'], [1, 'rgba(255,230,120,0)']]); ctx.beginPath(); ctx.arc(cx, cy, r * 1.5, 0, TAU); ctx.fill();
-  for (let k = 0; k < 3; k++) {
-    ctx.strokeStyle = ['#b98bff', '#7fc8ff', '#ffb3e0'][k]; ctx.lineWidth = 3;
-    ctx.beginPath(); ctx.arc(cx, cy, r * (.95 - k * .2), T * (1 + k * .5) + k, T * (1 + k * .5) + k + 4.2); ctx.stroke();
+  ctx.fillStyle = rad(cx, cy, r * 1.5, [[0, 'rgba(255,245,160,.9)'], [1, 'rgba(255,245,160,0)']]); ctx.beginPath(); ctx.arc(cx, cy, r * 1.5, 0, TAU); ctx.fill();
+  // A ring of petals around the star.
+  for (let k = 0; k < 8; k++) { const a = k * TAU / 8 + T * .4; ell(cx + Math.cos(a) * r * .95, cy + Math.sin(a) * r * .95, r * .2, r * .13, ['#ff8fbf', '#ffffff', '#b58cff', '#ffe25a'][k % 4], a); }
+  for (let k = 0; k < 2; k++) {
+    ctx.strokeStyle = ['#b58cff', '#7fc8ff'][k]; ctx.lineWidth = 2.5;
+    ctx.beginPath(); ctx.arc(cx, cy, r * (.7 - k * .18), T * (1 + k * .6) + k, T * (1 + k * .6) + k + 4.2); ctx.stroke();
   }
-  star(cx, cy, r * .45, '#ffd34a', '#e09a00');
+  star(cx, cy, r * .42, '#ffd34a', '#e09a00');
 }
 function star(x, y, r, fill, edge) {
   ctx.beginPath();
@@ -569,29 +591,34 @@ function drawPads(t) {
   const bodies = bodiesAt(t), cs = boardRect().cs;
   for (const col in lv.pads) for (const p of lv.pads[col]) {
     const [cx, cy] = center(p), on = bodies.includes(p), [c1, c2, c3] = PAD[col];
-    ell(cx, cy + 3, cs * .36, cs * .3, 'rgba(60,30,120,.18)');
-    ell(cx, cy, cs * .36, cs * .3, c2);
-    ell(cx, cy - (on ? 0 : 3), cs * .3, cs * .24, on ? c3 : c1);
-    if (on) { ctx.fillStyle = rad(cx, cy, cs * .5, [[0, c1 + 'aa'], [1, c1 + '00']]); ctx.beginPath(); ctx.arc(cx, cy, cs * .5, 0, TAU); ctx.fill(); }
+    ell(cx, cy + 4, cs * .42, cs * .34, 'rgba(40,70,30,.25)');
+    ell(cx, cy + 1, cs * .42, cs * .34, '#c9c0ae'); ell(cx, cy - 1, cs * .4, cs * .31, '#e6dfd0');
+    ell(cx, cy + 2, cs * .28, cs * .22, c2);
+    ell(cx, cy + 2 - (on ? 0 : 4), cs * .28, cs * .21, on ? c3 : c1);
+    if (!on) ell(cx - cs * .08, cy - 4, cs * .08, cs * .04, 'rgba(255,255,255,.6)');
+    if (on) { ctx.fillStyle = rad(cx, cy, cs * .55, [[0, c1 + 'aa'], [1, c1 + '00']]); ctx.beginPath(); ctx.arc(cx, cy, cs * .55, 0, TAU); ctx.fill(); }
   }
 }
 function drawDoors(t) {
   const bodies = bodiesAt(t), b = boardRect(), cs = b.cs;
   for (const col in lv.doors) for (const d of lv.doors[col]) {
-    const open = doorOpen(lv, d, bodies), [x, y] = cellXY(d), px = b.x + x * cs, py = b.y + y * cs, [c1, c2, c3] = PAD[col];
-    // The frame.
-    ctx.fillStyle = c2; rrect(px + 2, py + 2, cs - 4, 6, 3); ctx.fill(); rrect(px + 2, py + cs - 8, cs - 4, 6, 3); ctx.fill();
+    const open = doorOpen(lv, d, bodies), [x, y] = cellXY(d), px = b.x + x * cs, py = b.y + y * cs, [c1, c2] = PAD[col];
+    // Two wooden posts.
+    for (const ox of [3, cs - 9]) { ctx.fillStyle = '#8a5a30'; rrect(px + ox, py + 4, 6, cs - 6, 3); ctx.fill(); ctx.fillStyle = '#a8763f'; rrect(px + ox, py + 4, 4, cs - 8, 2); ctx.fill(); }
     if (open) {
-      ctx.strokeStyle = c1 + '88'; ctx.lineWidth = 1.5; ctx.setLineDash([4, 4]); rrect(px + 5, py + 8, cs - 10, cs - 16, 6); ctx.stroke(); ctx.setLineDash([]);
-    } else {
-      for (let k = 0; k < 3; k++) {
-        const bx = px + cs * (.22 + k * .28);
-        ctx.fillStyle = lin(bx - 4, 0, bx + 4, 0, [[0, c2], [.5, c1], [1, c2]]); rrect(bx - 4, py + 6, 8, cs - 12, 4); ctx.fill();
-      }
-      // A little pad sign on the door: how many pads open it.
-      const n = lv.pads[col].length;
-      for (let k = 0; k < n; k++) { ell(px + cs / 2 + (k - (n - 1) / 2) * 11, py + cs / 2, 5, 4, '#ffffff'); ell(px + cs / 2 + (k - (n - 1) / 2) * 11, py + cs / 2, 3.5, 2.6, c1); }
+      ctx.strokeStyle = c1; ctx.lineWidth = 2; ctx.setLineDash([4, 4]); ctx.beginPath(); ctx.moveTo(px + 10, py + cs - 6); ctx.lineTo(px + cs - 10, py + cs - 6); ctx.stroke(); ctx.setLineDash([]);
+      continue;
     }
+    // Rails, then pointed pickets painted in the door's colour.
+    ctx.fillStyle = c2; rrect(px + 6, py + cs * .34, cs - 12, 5, 2); ctx.fill(); rrect(px + 6, py + cs * .7, cs - 12, 5, 2); ctx.fill();
+    for (let k = 0; k < 3; k++) {
+      const bx = px + cs * (.3 + k * .2), top = py + cs * .14, bot = py + cs - 6;
+      ctx.fillStyle = c2; ctx.beginPath(); ctx.moveTo(bx - 5, bot); ctx.lineTo(bx - 5, top + 6); ctx.lineTo(bx, top); ctx.lineTo(bx + 5, top + 6); ctx.lineTo(bx + 5, bot); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = c1; ctx.beginPath(); ctx.moveTo(bx - 3.5, bot - 1); ctx.lineTo(bx - 3.5, top + 6.5); ctx.lineTo(bx, top + 2.5); ctx.lineTo(bx + 3.5, top + 6.5); ctx.lineTo(bx + 3.5, bot - 1); ctx.closePath(); ctx.fill();
+    }
+    // A little sign: how many buttons open it.
+    const n = lv.pads[col].length, sy = py + cs * .54;
+    for (let k = 0; k < n; k++) { ell(px + cs / 2 + (k - (n - 1) / 2) * 11, sy, 5, 4, '#ffffff'); ell(px + cs / 2 + (k - (n - 1) / 2) * 11, sy, 3.5, 2.6, c2); }
   }
 }
 // Bo, or an echo (ghost, with its number).
@@ -599,7 +626,7 @@ function drawBot(x, y, s, ghost, num, face, t) {
   const bob = ghost ? Math.sin(T * 3 + num) * 1.5 : 0;
   ctx.save(); ctx.translate(x, y + bob); ctx.scale(s, s);
   if (ghost) ctx.globalAlpha = .55;
-  ell(0, 15, 12, 3.5, ghost ? 'rgba(60,140,220,.35)' : 'rgba(60,30,120,.25)');
+  ell(0, 15, 12, 3.5, ghost ? 'rgba(60,140,220,.35)' : 'rgba(30,70,30,.25)');
   const body = ghost ? ['#bfe9ff', '#6cc4f5'] : ['#ffffff', '#d8ccf5'];
   // Antenna.
   ctx.strokeStyle = ghost ? '#6cc4f5' : '#9d86d9'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(0, -15); ctx.lineTo(0, -21); ctx.stroke();
@@ -675,26 +702,26 @@ function drawRipple() {
 }
 
 function drawHud() {
-  text('E C H O   B O T', 180, 24, 13, '#7a5ad0', 800);
+  text('E C H O   B O T', 180, 24, 13, '#3f8a3a', 800);
   pill(12, 32, 122, 38);
-  text('‹', 26, 58, 20, levelNo > 0 ? '#7a5ad0' : 'rgba(122,90,208,.3)', 800);
-  text(daily ? 'Daily' : levelNo < CAMPAIGN ? `Level ${levelNo + 1}` : `Endless ${levelNo - CAMPAIGN + 1}`, 73, 57, levelNo < CAMPAIGN ? 15 : 13, '#4a3590', 800);
-  text('›', 120, 58, 20, '#7a5ad0', 800);
+  text('‹', 26, 58, 20, levelNo > 0 ? '#3f8a3a' : 'rgba(63,138,58,.3)', 800);
+  text(daily ? 'Daily' : levelNo < CAMPAIGN ? `Level ${levelNo + 1}` : `Endless ${levelNo - CAMPAIGN + 1}`, 73, 57, levelNo < CAMPAIGN ? 15 : 13, '#2f5a32', 800);
+  text('›', 120, 58, 20, '#3f8a3a', 800);
   pill(142, 32, 112, 38);
-  text(`${turns}`, 168, 59, 22, '#3a2a78', 900);
-  text('turns', 210, 48, 10, '#8a7ac0', 700);
-  text(`best ${lv.par}`, 210, 63, 12, '#6a4ac0', 800);
+  text(`${turns}`, 168, 59, 22, '#244a26', 900);
+  text('turns', 210, 48, 10, '#6a8f62', 700);
+  text(`best ${lv.par}`, 210, 63, 12, '#3a7a34', 800);
   pill(262, 32, 86, 38);
   // Echoes left as little bot heads.
-  text('echoes', 305, 47, 9, '#8a7ac0', 700);
+  text('echoes', 305, 47, 9, '#6a8f62', 700);
   for (let k = 0; k < lv.echoes; k++) { const on = k < leftEchoes(); ell(290 + k * 22 - (lv.echoes - 1) * 0, 59, 7, 6, on ? '#6cc4f5' : 'rgba(108,196,245,.25)'); }
-  if (!lv.echoes) text('none', 305, 63, 11, '#b0a4d8', 700);
+  if (!lv.echoes) text('none', 305, 63, 11, '#8aa882', 700);
   // The level title and a small restart button.
   // Made levels show what they hold instead of a name.
   const nd = Object.keys(lv.doors).length;
-  text(lv.made ? `${lv.echoes} echo${lv.echoes > 1 ? 'es' : ''}  ·  ${nd} door${nd > 1 ? 's' : ''}` : lv.title, 180, 98, 17, '#4a3590', 900);
+  text(lv.made ? `${lv.echoes} echo${lv.echoes > 1 ? 'es' : ''}  ·  ${nd} door${nd > 1 ? 's' : ''}` : lv.title, 180, 98, 17, '#2f5a32', 900);
   if (lv.echoes) { pill(12, 80, 66, 28); text(`turn ${now()}`, 45, 99, 13, '#2a7ac0', 900); }
-  pill(300, 80, 48, 28); text('↺', 324, 100, 16, stuck() ? '#e0603a' : '#7a5ad0', 900);
+  pill(300, 80, 48, 28); text('↺', 324, 100, 16, stuck() ? '#e0603a' : '#3f8a3a', 900);
   drawCoach();
 }
 // The coach: a speech bubble from a little Bo above the board.
@@ -704,13 +731,13 @@ function coachMsg() {
   if (hint && !hint.stuck) return { text: hint.act === 5 ? `Tap Rewind now. ${hint.left} turns to go.` : hint.act === 4 ? `Wait one turn. ${hint.left} turns to go.` : `Step ${DIR_NAMES[hint.act]}. ${hint.left} turns to go.`, col: '#b07000' };
   const c = coachLine();
   if (note && (!c.guide || note.col === '#d0603a' || /stays open/.test(note.text))) return note;
-  return { text: c.text, col: '#4a3590' };
+  return { text: c.text, col: '#2f5a32' };
 }
 function drawCoach() {
   const m = coachMsg(), x = 52, y = 116, w = 296, lines = wrapText(m.text, w - 24, 13).slice(0, 3), h = 14 + lines.length * 16;
-  ctx.fillStyle = 'rgba(90,60,160,.12)'; rrect(x, y + 3, w, h, 14); ctx.fill();
+  ctx.fillStyle = 'rgba(40,90,40,.12)'; rrect(x, y + 3, w, h, 14); ctx.fill();
   ctx.fillStyle = '#ffffff'; rrect(x, y, w, h, 14); ctx.fill();
-  ctx.strokeStyle = m.col === '#4a3590' ? 'rgba(120,90,200,.3)' : m.col; ctx.lineWidth = 1.5; ctx.stroke();
+  ctx.strokeStyle = m.col === '#2f5a32' ? 'rgba(60,120,60,.3)' : m.col; ctx.lineWidth = 1.5; ctx.stroke();
   // The bubble's tail points at the little coach bot.
   ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.moveTo(x + 1, y + 14); ctx.lineTo(x - 9, y + 20); ctx.lineTo(x + 1, y + 26); ctx.fill();
   drawBot(28, y + 24, .8, false, 0, 1, 0);
@@ -727,46 +754,46 @@ function drawButtons() {
     if (bt.id === 'wait') glow = pointAct() === 4;
     ctx.globalAlpha = off ? .4 : 1;
     const main = bt.id === 'rewind';
-    ctx.fillStyle = main ? '#3a8ad0' : '#b3a0ea'; rrect(bt.x, y + 5, bt.w, h, 18); ctx.fill();
-    ctx.fillStyle = main ? lin(0, y, 0, y + h, [[0, '#8fd8ff'], [1, '#4aa8e0']]) : lin(0, y, 0, y + h, [[0, '#ffffff'], [1, '#f1ebff']]); rrect(bt.x, y, bt.w, h, 18); ctx.fill();
+    ctx.fillStyle = main ? '#3a8ad0' : '#8cc874'; rrect(bt.x, y + 5, bt.w, h, 18); ctx.fill();
+    ctx.fillStyle = main ? lin(0, y, 0, y + h, [[0, '#8fd8ff'], [1, '#4aa8e0']]) : lin(0, y, 0, y + h, [[0, '#ffffff'], [1, '#eef8e6']]); rrect(bt.x, y, bt.w, h, 18); ctx.fill();
     if (glow) { ctx.strokeStyle = '#ffb300'; ctx.lineWidth = 3 + Math.sin(T * 6) * 1.2; rrect(bt.x - 2, y - 2, bt.w + 4, h + 4, 20); ctx.stroke(); }
-    text(bt.label, bt.x + bt.w / 2, y + 22, 14, main ? '#ffffff' : '#4a3590', 800);
+    text(bt.label, bt.x + bt.w / 2, y + 22, 14, main ? '#ffffff' : '#2f5a32', 800);
     if (glow) { const by = y - 14 + Math.sin(T * 6) * 3; ctx.fillStyle = '#ffb300'; ctx.beginPath(); ctx.moveTo(bt.x + bt.w / 2 - 9, by - 8); ctx.lineTo(bt.x + bt.w / 2 + 9, by - 8); ctx.lineTo(bt.x + bt.w / 2, by + 3); ctx.closePath(); ctx.fill(); }
     if (main) text(leftEchoes() > 0 ? `make echo (${leftEchoes()})` : 'no echoes', bt.x + bt.w / 2, y + 38, 10, 'rgba(255,255,255,.9)', 700);
-    else if (bt.id === 'wait') text('stand still', bt.x + bt.w / 2, y + 38, 9, '#8a7ac0', 700);
-    else if (bt.id === 'undo') text('one turn', bt.x + bt.w / 2, y + 38, 9, '#8a7ac0', 700);
-    else text('-1 star', bt.x + bt.w / 2, y + 38, 9, '#8a7ac0', 700);
+    else if (bt.id === 'wait') text('stand still', bt.x + bt.w / 2, y + 38, 9, '#6a8f62', 700);
+    else if (bt.id === 'undo') text('one turn', bt.x + bt.w / 2, y + 38, 9, '#6a8f62', 700);
+    else text('-1 star', bt.x + bt.w / 2, y + 38, 9, '#6a8f62', 700);
     ctx.globalAlpha = 1;
   }
-  text('Swipe, or tap a square next to Bo.  Tap Bo to wait.', 180, 620, 11, '#9a8ac0', 700);
+  text('Swipe, or tap a square next to Bo.  Tap Bo to wait.', 180, 620, 11, '#5f8a58', 700);
 }
 
 let btnY = 0;
 function button(x, y, w, h, label, main = true) {
-  ctx.fillStyle = main ? '#3f9e62' : '#b3a0ea'; rrect(x, y + 5, w, h, h / 2); ctx.fill();
-  ctx.fillStyle = main ? lin(0, y, 0, y + h, [[0, '#74d394'], [1, '#4fb874']]) : lin(0, y, 0, y + h, [[0, '#ffffff'], [1, '#f1ebff']]); rrect(x, y, w, h, h / 2); ctx.fill();
-  text(label, x + w / 2, y + h / 2 + (main ? 7 : 5), main ? 19 : 14, main ? '#ffffff' : '#4a3590', 800);
+  ctx.fillStyle = main ? '#3f9e62' : '#8cc874'; rrect(x, y + 5, w, h, h / 2); ctx.fill();
+  ctx.fillStyle = main ? lin(0, y, 0, y + h, [[0, '#74d394'], [1, '#4fb874']]) : lin(0, y, 0, y + h, [[0, '#ffffff'], [1, '#eef8e6']]); rrect(x, y, w, h, h / 2); ctx.fill();
+  text(label, x + w / 2, y + h / 2 + (main ? 7 : 5), main ? 19 : 14, main ? '#ffffff' : '#2f5a32', 800);
 }
 function card(title, lines, y0, h) {
-  ctx.fillStyle = 'rgba(50,30,110,.45)'; ctx.fillRect(0, 0, W, H);
-  ctx.fillStyle = 'rgba(50,30,110,.25)'; rrect(26, y0 + 8, 308, h, 26); ctx.fill();
-  ctx.fillStyle = lin(0, y0, 0, y0 + h, [[0, '#ffffff'], [1, '#f3eeff']]); rrect(26, y0, 308, h, 26); ctx.fill();
-  text(title, 180, y0 + 46, 26, '#5a3ab0', 900);
-  lines.forEach((l, i) => text(l, 180, y0 + 78 + i * 22, 14, '#4a3a6a', 500));
+  ctx.fillStyle = 'rgba(20,50,25,.45)'; ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = 'rgba(20,50,25,.25)'; rrect(26, y0 + 8, 308, h, 26); ctx.fill();
+  ctx.fillStyle = lin(0, y0, 0, y0 + h, [[0, '#ffffff'], [1, '#f2f9ec']]); rrect(26, y0, 308, h, 26); ctx.fill();
+  text(title, 180, y0 + 46, 26, '#2f7a32', 900);
+  lines.forEach((l, i) => text(l, 180, y0 + 78 + i * 22, 14, '#34503a', 500));
 }
 function drawCards() {
   if (state === 'intro') {
     card('Echo Bot', ['Help Bo reach the star portal.', 'A door opens while someone', 'stands on its button.', 'Rewind turns your walk into an echo:', 'a helper Bo that walks it again.'], 110, 380);
     drawBot(150, 330, 1.3, false, 0, 1, 0); drawBot(210, 330, 1.3, true, 1, 3, 0);
     button(80, 380, 200, 56, "Let's go"); btnY = 380;
-    text('draft 3  ·  sound on', 180, 470, 11, '#9a8ac0', 500);
+    text('draft 4  ·  sound on', 180, 470, 11, '#5f8a58', 500);
   } else if (state === 'won') {
     const last = levelNo === CAMPAIGN - 1;
     card(daily ? 'Daily lab' : last ? 'Path done!' : levelNo < CAMPAIGN ? `Level ${levelNo + 1}` : `Endless ${levelNo - CAMPAIGN + 1}`, [stars === 3 ? 'Best plan!' : `${turns} turns. Best is ${lv.par}.`, hintUsed ? 'A hint helped: up to two stars.' : stars < 3 ? `Try it in ${lv.par} turns for three stars.` : ''], 150, 290);
-    for (let i = 0; i < 3; i++) star(124 + i * 56, 286, 22, i < stars ? '#ffc93a' : 'rgba(150,130,210,.3)', i < stars ? '#e09a00' : null);
+    for (let i = 0; i < 3; i++) star(124 + i * 56, 286, 22, i < stars ? '#ffc93a' : 'rgba(90,140,80,.3)', i < stars ? '#e09a00' : null);
     if (last) text('All 30 labs! Endless labs come next.', 180, 254, 13, '#2f9a62', 800);
     button(80, 322, 200, 54, daily ? 'Play again' : last ? 'Endless' : 'Next level'); btnY = 322;
-    ctx.fillStyle = 'rgba(122,90,208,.14)'; rrect(120, 392, 120, 30, 15); ctx.fill(); text('Replay', 180, 412, 13, '#4a3590', 800);
+    ctx.fillStyle = 'rgba(63,138,58,.14)'; rrect(120, 392, 120, 30, 15); ctx.fill(); text('Replay', 180, 412, 13, '#2f5a32', 800);
   }
 }
 
